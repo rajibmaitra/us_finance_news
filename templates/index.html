@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>US Finance Briefing</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}" />
+</head>
+
+<body>
+  <main class="container">
+    <header>
+      <h1>US Finance & Economic Briefing</h1>
+      <p class="tagline">Real-time headlines plus AI analysis.</p>
+    </header>
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        <div class="alerts">
+          {% for category, message in messages %}
+            <div class="alert {{ category }}">{{ message }}</div>
+          {% endfor %}
+        </div>
+      {% endif %}
+    {% endwith %}
+
+    <section class="panel market-panel">
+      <h2>Market Snapshot (100-day view)</h2>
+      {% if market_snapshot and market_snapshot.entries %}
+        <div class="table-wrapper">
+          <table>
+            <thead>
+              <tr>
+                <th>Asset</th>
+                <th>Last Close</th>
+                <th>100d MA</th>
+                <th>Δ vs 100d</th>
+                <th>Trend</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for entry in market_snapshot.entries %}
+                <tr>
+                  <td>{{ entry.label }}</td>
+                  {% if entry.error %}
+                    <td colspan="4" class="error">{{ entry.error }}</td>
+                  {% else %}
+                    <td>{{ "%.2f"|format(entry.last_close) }}</td>
+                    <td>
+                      {% if entry.ma100 is not none %}
+                        {{ "%.2f"|format(entry.ma100) }}
+                      {% else %}
+                        n/a
+                      {% endif %}
+                    </td>
+                    <td>
+                      {% if entry.ma100 is not none %}
+                        {% set diff = entry.last_close - entry.ma100 %}
+                        {{ "%.2f"|format(diff) }} ({{ "above" if diff >= 0 else "below" }})
+                      {% else %}
+                        n/a
+                      {% endif %}
+                    </td>
+                    <td>
+                      {% if entry.pct_change_100d is not none %}
+                        {{ "%.2f"|format(entry.pct_change_100d) }}%
+                      {% else %}
+                        n/a
+                      {% endif %}
+                    </td>
+                  {% endif %}
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <p class="updated-time">
+          Market data refreshed:
+          {{ market_snapshot.updated_at.astimezone().strftime("%b %d, %I:%M %p %Z") if market_snapshot.updated_at else "recently" }}.
+        </p>
+      {% else %}
+        <p class="muted">Market snapshot unavailable.</p>
+      {% endif %}
+    </section>
+
+    {% if macro_indicators %}
+      <section class="panel macro-panel">
+        <h2>Economic Pulse (100-day trend)</h2>
+        <div class="indicator-grid">
+          {% for indicator in macro_indicators %}
+            <article class="indicator-card">
+              <h3>{{ indicator.name }}</h3>
+              {% if indicator.error %}
+                <p class="muted">{{ indicator.error }}</p>
+              {% else %}
+                {% if indicator.value is not none %}
+                  <p class="indicator-value">
+                    {{ "%.2f"|format(indicator.value) }} {{ indicator.unit }}
+                  </p>
+                {% else %}
+                  <p class="muted">No recent data.</p>
+                {% endif %}
+                {% if indicator.change_100d is not none %}
+                  <p class="indicator-change">
+                    {{ "%+.2f"|format(indicator.change_100d) }} {{ indicator.unit }}
+                    over 100 days
+                  </p>
+                {% endif %}
+                {% if indicator.pct_change_100d is not none and indicator.unit != "%" %}
+                  <p class="indicator-change">
+                    {{ "%+.1f"|format(indicator.pct_change_100d) }}% vs 100d
+                  </p>
+                {% endif %}
+                {% if indicator.last_updated %}
+                  <p class="meta">
+                    Updated {{ indicator.last_updated.astimezone().strftime("%b %d, %Y") }}
+                    {% if indicator.notes %}
+                      • {{ indicator.notes }}
+                    {% endif %}
+                  </p>
+                {% elif indicator.notes %}
+                  <p class="meta">{{ indicator.notes }}</p>
+                {% endif %}
+              {% endif %}
+            </article>
+          {% endfor %}
+        </div>
+      </section>
+    {% endif %}
+
+    <section class="panel summary-panel">
+      <h2>AI Digest</h2>
+      {% if summary %}
+        <div class="summary">{{ summary | replace('\n', '<br>') | safe }}</div>
+        <p class="updated-time">
+          AI summary updated:
+          {{ summary_timestamp.astimezone().strftime("%b %d, %I:%M %p %Z") if summary_timestamp else "Recently" }}
+        </p>
+      {% else %}
+        <p class="muted">Headline summary not available yet. Try refreshing in a few seconds.</p>
+      {% endif %}
+      <form method="get">
+        <button type="submit">Refresh Headlines</button>
+      </form>
+    </section>
+
+    {% set ai_section = namespace(value=None) %}
+    {% if news and news.sections %}
+      {% for section in news.sections %}
+        {% if section.slug == "ai-tech" %}
+          {% set ai_section.value = section %}
+        {% endif %}
+      {% endfor %}
+    {% endif %}
+
+    {% if ai_section.value %}
+      <section class="panel ai-panel">
+        <div class="ai-panel__header">
+          <div>
+            <h2>AI Technology Watch</h2>
+            <p class="muted helper-text">Tracking US AI buildouts, infrastructure spending, and sector momentum.</p>
+          </div>
+          {% if ai_summary_timestamp %}
+            <p class="updated-time">
+              AI infra brief updated:
+              {{ ai_summary_timestamp.astimezone().strftime("%b %d, %I:%M %p %Z") }}
+            </p>
+          {% endif %}
+        </div>
+        {% if ai_summary %}
+          <div class="summary ai-summary">{{ ai_summary | replace('\n', '<br>') | safe }}</div>
+        {% else %}
+          <p class="muted">AI infrastructure briefing not available yet. Try refreshing shortly.</p>
+        {% endif %}
+
+        {% if ai_section.value.error %}
+          <p class="muted">Source error: {{ ai_section.value.error }}</p>
+        {% elif ai_section.value.items %}
+          <div class="ai-panel__actions">
+            <button type="button" id="toggle-ai-news" class="secondary-btn" aria-expanded="false" aria-controls="ai-news-list">
+              Show AI headlines
+            </button>
+          </div>
+          <div id="ai-news-list" class="ai-news is-hidden">
+            <ul class="ai-list">
+              {% for article in ai_section.value.items[:6] %}
+                <li>
+                  <div>
+                    <h3><a href="{{ article.url }}" target="_blank" rel="noopener">{{ article.title }}</a></h3>
+                    <p class="meta">
+                      {{ article.source }}
+                      {% if article.published_at %}
+                        • {{ article.published_at.strftime("%b %d, %I:%M %p %Z") }}
+                      {% endif %}
+                    </p>
+                    {% if article.description %}
+                      <p>{{ article.description }}</p>
+                    {% endif %}
+                  </div>
+                </li>
+              {% endfor %}
+            </ul>
+          </div>
+        {% else %}
+          <p class="muted">No AI infrastructure updates available right now.</p>
+        {% endif %}
+      </section>
+    {% endif %}
+
+    {% if real_estate_snapshot %}
+      {% set mortgage = real_estate_snapshot | selectattr('slug', 'equalto', 'mortgage_rate') | list | first %}
+      {% set home_prices = real_estate_snapshot | selectattr('slug', 'equalto', 'home_prices') | list | first %}
+      {% set commercial = real_estate_snapshot | selectattr('slug', 'equalto', 'commercial_prices') | list | first %}
+      <section class="panel real-estate-panel">
+        <div class="ai-panel__header">
+          <div>
+            <h2>Real Estate Snapshot</h2>
+            <p class="muted helper-text">
+              Residential + commercial gauges over the past ~100 days.
+            </p>
+          </div>
+          {% if home_prices and home_prices.last_updated %}
+            <p class="updated-time">
+              Latest data: {{ home_prices.last_updated.astimezone().strftime("%b %d, %Y") }}
+            </p>
+          {% endif %}
+        </div>
+        <p class="muted real-estate-summary">
+          {% if mortgage and mortgage.change_100d %}
+            30yr mortgage rates are {{ "rising" if mortgage.change_100d > 0 else "easing" }} over the 100-day span.
+          {% endif %}
+          {% if home_prices and home_prices.change_100d %}
+            Home values are trending {{ "higher" if home_prices.change_100d > 0 else "lower" }},
+          {% endif %}
+          {% if commercial and commercial.change_100d %}
+            while commercial prices {{ "firmed" if commercial.change_100d > 0 else "cooled" }}.
+          {% endif %}
+        </p>
+        <div class="indicator-grid">
+          {% for indicator in real_estate_snapshot %}
+            <article class="indicator-card">
+              <h3>{{ indicator.name }}</h3>
+              {% if indicator.error %}
+                <p class="muted">{{ indicator.error }}</p>
+              {% else %}
+                {% if indicator.value is not none %}
+                  <p class="indicator-value">
+                    {{ "%.2f"|format(indicator.value) }} {{ indicator.unit }}
+                  </p>
+                {% else %}
+                  <p class="muted">No recent data.</p>
+                {% endif %}
+                {% if indicator.change_100d is not none %}
+                  <p class="indicator-change">
+                    {{ "%+.2f"|format(indicator.change_100d) }} {{ indicator.unit }}
+                    in 100 days
+                  </p>
+                {% endif %}
+                {% if indicator.pct_change_100d is not none and indicator.unit != "%" %}
+                  <p class="indicator-change">
+                    {{ "%+.1f"|format(indicator.pct_change_100d) }}% vs 100d
+                  </p>
+                {% endif %}
+                {% if indicator.notes %}
+                  <p class="meta">{{ indicator.notes }}</p>
+                {% endif %}
+              {% endif %}
+            </article>
+          {% endfor %}
+        </div>
+      </section>
+    {% endif %}
+
+    <section class="panel headlines-panel">
+      <div class="news-toggle">
+        <div>
+          <h2>Detailed News Feeds</h2>
+          <p class="muted helper-text">Keep this briefing to a one-minute read—expand for deeper context.</p>
+        </div>
+        <button type="button" id="toggle-news" class="secondary-btn" aria-expanded="false" aria-controls="news-sections">
+          Show detailed feeds
+        </button>
+      </div>
+
+      <div id="news-sections" class="news-sections is-hidden">
+        {% if news and news.sections %}
+          {# Focus ticker feed (slug "stocks") is filtered out for brevity. Remove the filter below to restore it. #}
+          {% set filtered_sections = news.sections
+            | selectattr('slug', 'ne', 'stocks')
+            | selectattr('slug', 'ne', 'ai-tech')
+            | list %}
+          {% if filtered_sections %}
+            {% for section in filtered_sections %}
+              <article class="news-section">
+                <h3>{{ section.title }}</h3>
+                {% if section.error %}
+                  <p class="muted">Source error: {{ section.error }}</p>
+                {% elif section.items %}
+                  <ul class="headline-list">
+                    {% for article in section.items %}
+                      <li>
+                        <h4><a href="{{ article.url }}" target="_blank" rel="noopener">{{ article.title }}</a></h4>
+                        <p class="meta">
+                          {{ article.source }}
+                          {% if article.published_at %}
+                            • {{ article.published_at.strftime("%b %d, %I:%M %p %Z") }}
+                          {% endif %}
+                        </p>
+                        {% if article.description %}
+                          <p>{{ article.description }}</p>
+                        {% endif %}
+                      </li>
+                    {% endfor %}
+                  </ul>
+                {% else %}
+                  <p class="muted">No items available from this source.</p>
+                {% endif %}
+              </article>
+            {% endfor %}
+          {% else %}
+            <p class="muted">No news sections available.</p>
+          {% endif %}
+        {% else %}
+          <p class="muted">No news sections available.</p>
+        {% endif %}
+      </div>
+    </section>
+
+    {% if daily_concept %}
+      <section class="panel literacy-panel">
+        <div class="literacy-header">
+          <div>
+            <h2>Financial Literacy Corner</h2>
+            <p class="muted helper-text">
+              Daily concept for {{ daily_concept.date_label if daily_concept.date_label else "today" }}.
+            </p>
+          </div>
+        </div>
+        <article>
+          <h3>{{ daily_concept.title }}</h3>
+          <p>{{ daily_concept.summary }}</p>
+          {% if daily_concept.why_it_matters %}
+            <p class="muted"><strong>Why it matters:</strong> {{ daily_concept.why_it_matters }}</p>
+          {% endif %}
+        </article>
+      </section>
+    {% endif %}
+
+    {% if support_url %}
+      <section class="panel support-panel">
+        <div>
+          <h2>Support This Briefing</h2>
+          <p class="muted helper-text">
+            If this one-minute digest helps you stay informed, chip in to cover API and hosting costs.
+          </p>
+        </div>
+        <a class="support-btn" href="{{ support_url }}" target="_blank" rel="noopener">
+          Leave a Tip
+        </a>
+      </section>
+    {% endif %}
+
+    <footer>
+      <p>Sources: configurable providers (NewsAPI, FederalReserve.gov RSS, FinancialModelingPrep, more coming soon).</p>
+      <p>Headlines refreshed:
+        {{ news.updated_at.astimezone().strftime("%b %d, %Y %I:%M %p %Z") if news and news.updated_at else "Recently" }}.
+      </p>
+    </footer>
+  </main>
+  <script>
+    (function () {
+      const toggleConfigs = [
+        {
+          buttonId: "toggle-news",
+          targetId: "news-sections",
+          showLabel: "Show detailed feeds",
+          hideLabel: "Hide detailed feeds",
+        },
+        {
+          buttonId: "toggle-ai-news",
+          targetId: "ai-news-list",
+          showLabel: "Show AI headlines",
+          hideLabel: "Hide AI headlines",
+        },
+      ];
+
+      toggleConfigs.forEach(({ buttonId, targetId, showLabel, hideLabel }) => {
+        const button = document.getElementById(buttonId);
+        const target = document.getElementById(targetId);
+        if (!button || !target) {
+          return;
+        }
+
+        const syncToggleLabel = () => {
+          const isHidden = target.classList.contains("is-hidden");
+          button.textContent = isHidden ? showLabel : hideLabel;
+          button.setAttribute("aria-expanded", String(!isHidden));
+        };
+
+        button.addEventListener("click", () => {
+          target.classList.toggle("is-hidden");
+          syncToggleLabel();
+        });
+
+        syncToggleLabel();
+      });
+    })();
+  </script>
+</body>
+
+</html>
